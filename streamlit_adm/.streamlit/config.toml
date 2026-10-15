@@ -1,0 +1,9 @@
+# [NF001] Interface otimizada para operação rápida de balcão:
+# o menu de navegação lateral nativo do Streamlit é suprimido.
+[client]
+showSidebarNavigation = false
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#1f6feb"

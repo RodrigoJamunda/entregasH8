@@ -1,0 +1,2 @@
+- All the instructions and objectives of the project are found in the pdf files in the docs/ directory;
+- Diagram classes from the pdf files must be respected;

@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------
+# [NF008] Gestão isolada de segredos e chaves de API.
+# ---------------------------------------------------------------
+# Credenciais do Streamlit (o .example é versionado de propósito).
+.streamlit/secrets.toml
+**/.streamlit/secrets.toml
+.env
+
+# Chave da conta de serviço do Google Cloud.
+# Regra ampla: este projeto não versiona nenhum .json. Se algum dia for
+# preciso versionar um, libere-o explicitamente com `!caminho/arquivo.json`.
+*.json
+
+# ---------------------------------------------------------------
+# Dados de moradores e entregas (LGPD)
+# ---------------------------------------------------------------
+# Planilhas exportadas pelo painel administrativo [RF011] carregam nomes
+# e e-mails reais dos residentes — não devem entrar no repositório.
+*.xlsx
+*.csv
+
+# ---------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.log
+
+# ---------------------------------------------------------------
+# Sistema operacional e editores
+# ---------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
