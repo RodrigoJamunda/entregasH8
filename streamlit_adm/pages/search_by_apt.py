@@ -1,6 +1,8 @@
-"""[RF001] Cadastro de Entrega por Apartamento — modalidade "Buscar por apartamento".
+"""[RF001]/[RF007] Busca de destinatário por apartamento e vaga.
 
-Componente "Busca de Destinatário" (Tabela I).
+Componente "Busca de Destinatário" (Tabela I). Serve aos dois fluxos: no de
+entrega leva à confirmação [INT03]; no de retirada, à seleção de encomendas
+pendentes [INT04].
 """
 
 from __future__ import annotations
@@ -16,8 +18,9 @@ def main() -> None:
     estado.configurar_pagina("Busca por apartamento")
     operador = estado.exigir_operador()
 
-    st.title("Buscar por apartamento")
-    st.caption(f"Operador: {operador}")
+    retirada = estado.fluxo() == estado.FLUXO_RETIRADA
+    st.title("Retirada — buscar por apartamento" if retirada else "Buscar por apartamento")
+    st.caption(f"Operador: {operador}" + (f" · Retirante: {estado.retirante()}" if retirada else ""))
 
     gerenciador = estado.gerenciador()
     with st.spinner("Carregando dados..."):
@@ -69,7 +72,7 @@ def main() -> None:
             disabled=not selecionados,
         ):
             estado.definir_destinatarios(selecionados, origem="apartamento")
-            st.switch_page("pages/confirm_page.py")
+            st.switch_page(estado.pagina_seguinte())
 
 
 def _nome_da_vaga(moradores, vaga: str) -> str:
@@ -78,8 +81,8 @@ def _nome_da_vaga(moradores, vaga: str) -> str:
 
 def _botao_voltar() -> None:
     if st.button("Voltar", use_container_width=True):
-        estado.limpar_fluxo_entrega()
-        st.switch_page("main_page.py")
+        estado.limpar_fluxo()
+        st.switch_page(estado.PAGINA_PRINCIPAL)
 
 
 main()

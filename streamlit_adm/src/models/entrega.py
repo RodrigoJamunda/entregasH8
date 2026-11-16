@@ -97,6 +97,20 @@ class Entrega:
         """Persiste a encomenda na base de entregas (Google Sheets)."""
         return gerenciador.registrar_entrega(self)
 
+    def confirmar_retirada(self, retirado_por: str) -> "Entrega":
+        """[RF008] Marca a encomenda como retirada por `retirado_por`.
+
+        A gravação na planilha é feita por `GerenciadorDados.registrar_retirada`,
+        que atualiza todas as encomendas selecionadas numa única escrita.
+        """
+        nome = (retirado_por or "").strip()
+        if not nome:
+            raise ValueError("Informe quem está retirando a encomenda.")
+        if self.retirado_por:
+            raise ValueError(f"A encomenda {self.id} já foi retirada por {self.retirado_por}.")
+        self.retirado_por = nome
+        return self
+
     @property
     def destinatarios(self) -> list[str]:
         """Lista de nomes do campo `Destinatário` (pode conter mais de um nome)."""

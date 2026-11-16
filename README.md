@@ -5,42 +5,51 @@ Sistema de Gestão e Notificação de Encomendas do H8 — ITA / CSI-28.
 Este repositório contém o protótipo descrito no *Relatório Descritivo do Projeto*
 e no *Documento de Requisitos* (`docs/`).
 
-## Estado atual — Incremento 1, Semana 1
-
-Conforme o cronograma (Figura 5 do relatório descritivo), a Semana 1 cobre
-**Cadastro por apartamento/nome** e **Integração com o Google Sheets**:
+## Estado atual — todos os requisitos funcionais essenciais
 
 | Item | Requisito | Situação |
 | --- | --- | --- |
 | Cadastro de entrega por apartamento | `RF001` | implementado |
-| Cadastro de entrega por nome | `RF002` | implementado |
+| Cadastro de entrega por nome (busca ignora acentos) | `RF002`, `NF010` | implementado |
 | Geração de ID único de encomenda | `RF004`, `NF004` | implementado |
-| Persistência no Google Sheets | `NF006`, `NF008` | implementado |
-| Notificação automática por e-mail | `RF005` | Semana 2 (Incremento 1) |
-| Registro de retiradas, autenticação, gestão de funcionários | `RF007`–`RF010` | Incremento 2 |
-| OCR por câmera e portal do morador | `RF003`, `RF013` | Incremento 3 |
+| Notificação automática por e-mail (SMTP SSL 465, HTML) | `RF005` | implementado |
+| Consulta de encomendas pendentes para retirada | `RF007` | implementado |
+| Confirmação e baixa de retirada | `RF008` | implementado |
+| Autenticação administrativa (PBKDF2-HMAC-SHA256, 600.000 iterações) | `RF009`, `NF007` | implementado |
+| Persistência no Google Sheets e segredos isolados | `NF006`, `NF008` | implementado |
+| Exceções com e-mail à equipe técnica | `RF006`, `NF003` | próximo incremento |
+| Gestão de funcionários, exportação, limpeza de histórico | `RF010`–`RF012` | próximo incremento |
+| OCR por câmera e portal do morador | `RF003`, `RF013` | próximo incremento |
 
-Por isso a tela de confirmação [INT03] grava a encomenda com o botão
-**Cadastrar entrega**; o botão *Enviar notificação* previsto no documento de
-requisitos passa a existir quando o `Notificador` for implementado.
+O painel administrativo [INT05] já mostra a visão geral das entregas; as
+funções de gestão (RF010–RF012) entram nos próximos incrementos.
 
 ## Estrutura
 
 ```
-streamlit_adm/               # [NF009] módulo da administração (portaria)
-├── main_page.py             # [INT01] tela principal: operador + modalidade de busca
+streamlit_adm/                   # [NF009] módulo da administração (portaria)
+├── main_page.py                 # [INT01] operador, abas Entrega/Retirada, LOGIN
+├── gerar_hash_senha.py          # gera a seção [admin] do secrets.toml
 ├── pages/
-│   ├── search_by_apt.py     # [RF001] busca por apartamento e vaga
-│   ├── search_by_name.py    # [RF002] busca por nome
-│   └── confirm_page.py      # [INT03] confirmação e persistência
+│   ├── search_by_apt.py         # [RF001]/[RF007] busca por apartamento e vaga
+│   ├── search_by_name.py        # [RF002]/[RF007] busca por nome
+│   ├── confirm_page.py          # [INT03] confirmação, gravação e e-mail
+│   ├── ret_selection_page.py    # [INT04] seleção e baixa de retiradas
+│   ├── login_page.py            # [RF009] senha mestra
+│   └── admin_page.py            # [INT05] painel de administração
 ├── src/
-│   ├── estado.py            # componente "Gerenciamento de Estado"
-│   ├── models/              # Morador, Entrega, Funcionario (Figura 2)
-│   ├── services/            # GerenciadorDados — componente "Acesso a Dados"
-│   └── utils/texto.py       # [NF010] normalização canônica NFD
+│   ├── estado.py                # componente "Gerenciamento de Estado"
+│   ├── componentes.py           # campo de busca de morador sem acentos
+│   ├── models/                  # Morador, Entrega, Funcionario (Figura 2)
+│   ├── services/                # GerenciadorDados, Notificador, Autenticador (Figura 2)
+│   └── utils/texto.py           # [NF010] normalização canônica NFD
 └── .streamlit/
-    ├── config.toml          # [NF001] sem navegação lateral
-    └── secrets.toml.example # [NF008] modelo de credenciais
+    ├── config.toml              # [NF001] sem navegação lateral
+    └── secrets.toml.example     # [NF008] modelo de credenciais
+tests/
+├── unit/                        # UT-*  (caixa branca)
+├── integration/                 # IT-*  (caixa cinza, Sheets mockado)
+└── sistema/                     # ST-*  (fluxos de tela com AppTest e SMTP real local)
 ```
 
 O módulo `streamlit_user` (portal do morador) será criado no Incremento 3.
@@ -56,13 +65,49 @@ A planilha deve conter três abas, com os cabeçalhos exatos abaixo (Tabelas II 
 A conta de serviço do Google Cloud usada nas credenciais precisa ter permissão
 de **editor** sobre a planilha.
 
-## Execução
+## Configuração
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp streamlit_adm/.streamlit/secrets.toml.example streamlit_adm/.streamlit/secrets.toml
-# preencha secrets.toml com as credenciais reais da conta de serviço
+```
+
+Preencha o `secrets.toml`:
+
+1. **`[connections.gsheets]`**: credenciais da conta de serviço.
+2. **`[email]`**: e-mail do robô e uma *senha de app* do Google (Conta Google →
+   Segurança → Verificação em duas etapas → Senhas de app). A senha normal da
+   conta é recusada pelo Gmail.
+3. **`[admin]`**: gere salt e hash da senha mestra (a senha não fica salva em lugar nenhum):
+
+   ```bash
+   cd streamlit_adm
+   python gerar_hash_senha.py
+   ```
+
+   e cole a saída no `secrets.toml`.
+
+Sem a seção `[email]`, as entregas continuam sendo gravadas e a tela inicial
+avisa que o e-mail não foi enviado. Sem a seção `[admin]`, o login mostra que a
+autenticação não está configurada.
+
+## Modo demonstração (sem planilha, sem Gmail, sem secrets.toml)
+
+Para explorar o app ou apresentá-lo sem depender da internet:
+
+```bash
+cd streamlit_adm
+ENTREGAS_DEMO=1 streamlit run main_page.py
+```
+
+Usa moradores fictícios em memória (os dados voltam ao início quando o app é
+reiniciado), mostra os e-mails "enviados" no fim da tela inicial e aceita a
+senha `admin123` no LOGIN.
+
+## Execução
+
+```bash
 cd streamlit_adm
 streamlit run main_page.py
 ```
@@ -74,15 +119,39 @@ streamlit run main_page.py
 > `ValueError: Spreadsheet must be specified`. Rodar de dentro de cada módulo
 > também é o que dá a cada um deles os próprios segredos, como pede o [NF009].
 
-## Fluxo implementado
+## Testes
 
-1. O funcionário seleciona seu nome no seletor de operador (aba `funcionarios`).
-2. Escolhe a modalidade: **Buscar por apartamento** ou **Buscar por nome**.
-3. Por apartamento: seleciona o apartamento e a vaga, ou marca *Buscar todas as
-   vagas* para endereçar a encomenda a todos os residentes.
-4. Por nome: seleciona o morador na lista com busca dinâmica (acentos e
-   pontuação são ignorados na comparação).
-5. A tela de confirmação exibe os dados do destinatário com o e-mail mascarado
-   [NF002] e o ID gerado [RF004].
-6. Ao confirmar, a linha é acrescentada à aba `entregas` e o cache de leitura é
-   invalidado.
+```bash
+pip install -r requirements-dev.txt
+pytest tests/ -v --cov=streamlit_adm/src --cov-report=term-missing
+```
+
+Os testes não usam a planilha real nem enviam e-mails de verdade: o Google
+Sheets é simulado e o envio SMTP é testado contra um servidor local com SSL.
+
+## Fluxos implementados
+
+**Entrega** (aba *Entrega*)
+
+1. O funcionário seleciona seu nome no seletor de operador.
+2. Escolhe **Buscar por apartamento** (apartamento e vaga, ou *Buscar todas as
+   vagas*) ou **Buscar por nome** (acentos e pontuação são ignorados).
+3. A tela de confirmação exibe os dados com o e-mail mascarado [NF002] e o ID [RF004].
+4. **Enviar notificação** grava a linha na aba `entregas` e envia o e-mail a
+   cada destinatário. Se o e-mail falhar, a entrega continua gravada e a tela
+   inicial mostra um aviso. A gravação é idempotente: um segundo clique não
+   duplica a linha.
+
+**Retirada** (aba *Retirada*)
+
+1. O funcionário informa quem está no balcão (o morador ou um colega).
+2. Busca o destinatário por nome ou apartamento.
+3. A tela de retirada lista as encomendas pendentes (ID e data de recebimento);
+   o botão **Cadastrar** só habilita com ao menos uma marcada.
+4. O nome do retirante é gravado na coluna `Retirado por`.
+
+**Administração**
+
+1. **LOGIN** no canto superior direito → senha mestra.
+2. Senha correta abre o painel com o resumo e a tabela de entregas; senha
+   incorreta mostra "Senha incorreta!". O painel não abre sem login, nem pela URL.

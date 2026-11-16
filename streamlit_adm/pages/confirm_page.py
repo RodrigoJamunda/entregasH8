@@ -1,11 +1,8 @@
 """[INT03] Tela de Confirmação de Entrega.
 
 Componente "Confirmação e Persistência" (Tabela I): revisa os dados do
-destinatário, exibe o ID gerado pelo [RF004] e grava a encomenda na planilha
-`entregas` do Google Sheets.
-
-O disparo da notificação por e-mail [RF005] será incorporado na etapa seguinte
-do Incremento 1 e, por isso, não faz parte desta tela nesta entrega.
+destinatário, exibe o ID gerado pelo [RF004], grava a encomenda na planilha
+`entregas` e dispara a notificação por e-mail [RF005].
 """
 
 from __future__ import annotations
@@ -13,8 +10,9 @@ from __future__ import annotations
 import streamlit as st
 
 from src import estado
-from src.models import Entrega
+from src.models import Entrega, Morador
 from src.models.entrega import SEPARADOR_DESTINATARIOS
+from src.services import Notificador
 
 
 def main() -> None:
@@ -22,8 +20,8 @@ def main() -> None:
     operador = estado.exigir_operador()
 
     destinatarios = estado.destinatarios()
-    if not destinatarios:
-        st.switch_page("main_page.py")
+    if not destinatarios or estado.fluxo() != estado.FLUXO_ENTREGA:
+        st.switch_page(estado.PAGINA_PRINCIPAL)
         return
 
     gerenciador = estado.gerenciador()
@@ -55,30 +53,54 @@ def main() -> None:
     coluna_cancelar, coluna_confirmar = st.columns(2)
     with coluna_cancelar:
         if st.button("Cancelar", use_container_width=True):
-            estado.limpar_fluxo_entrega()
-            st.switch_page("main_page.py")
+            estado.limpar_fluxo()
+            st.switch_page(estado.PAGINA_PRINCIPAL)
     with coluna_confirmar:
-        if st.button("Cadastrar entrega", type="primary", use_container_width=True):
-            _persistir(gerenciador, identificador, nomes, operador)
+        if st.button("Enviar notificação", type="primary", use_container_width=True):
+            _persistir_e_notificar(gerenciador, identificador, destinatarios, operador)
 
 
-def _persistir(gerenciador, identificador: str, nomes: str, operador: str) -> None:
-    """Grava a encomenda na base e devolve o operador à tela inicial.
+def _persistir_e_notificar(gerenciador, identificador: str, destinatarios: list[Morador], operador: str) -> None:
+    """Grava a encomenda, avisa os moradores e devolve o operador à tela inicial.
 
-    Crítica de interface nº 2: o spinner bloqueia a tela durante a escrita,
-    impedindo cadastros duplicados por múltiplos cliques.
+    Crítica de interface nº 2: o spinner 'Enviando...' cobre a gravação e o
+    envio. A gravação é idempotente [NF004], então um segundo clique não gera
+    linha duplicada. Se o e-mail falhar, a entrega continua registrada (o
+    pacote está fisicamente na ADM) e o operador é avisado.
     """
+    nomes = SEPARADOR_DESTINATARIOS.join(morador.nome for morador in destinatarios)
     entrega = Entrega(id=identificador, destinatario=nomes, recebido_por=operador)
-    try:
-        with st.spinner("Cadastrando entrega..."):
+    with st.spinner("Enviando..."):
+        try:
             entrega.registrar(gerenciador)
-    except Exception as erro:  # noqa: BLE001 - falha de rede/planilha não pode derrubar o balcão
-        st.error(f"Não foi possível cadastrar a entrega: {erro}")
-        return
+        except Exception as erro:  # noqa: BLE001 - falha de rede/planilha não pode derrubar o balcão
+            st.error(f"Não foi possível cadastrar a entrega: {erro}")
+            return
+        falhas = _notificar(destinatarios, entrega)
 
-    estado.limpar_fluxo_entrega()
-    estado.registrar_mensagem(f"Entrega {identificador} cadastrada para {nomes}.")
-    st.switch_page("main_page.py")
+    estado.limpar_fluxo()
+    avisados = len(destinatarios) - len(falhas)
+    estado.registrar_mensagem(
+        f"Entrega {identificador} cadastrada para {nomes}. "
+        f"E-mail enviado a {avisados} de {len(destinatarios)} destinatário(s)."
+    )
+    if falhas:
+        detalhes = "; ".join(f"{morador.nome} ({erro})" for morador, erro in falhas)
+        estado.registrar_aviso(f"A entrega foi gravada, mas o e-mail não chegou a: {detalhes}")
+    st.switch_page(estado.PAGINA_PRINCIPAL)
+
+
+def _notificar(destinatarios: list[Morador], entrega: Entrega) -> list[tuple[Morador, Exception]]:
+    """[RF005] Dispara os e-mails; nunca lança exceção para a tela."""
+    try:
+        notificador = Notificador.de_segredos()
+    except Exception as erro:  # noqa: BLE001 - secrets ausentes ou incompletos
+        motivo = RuntimeError(f"configuração de e-mail ausente no secrets.toml: {erro}")
+        return [(morador, motivo) for morador in destinatarios]
+    try:
+        return notificador.notificar(destinatarios, entrega)
+    except Exception as erro:  # noqa: BLE001
+        return [(morador, erro) for morador in destinatarios]
 
 
 main()

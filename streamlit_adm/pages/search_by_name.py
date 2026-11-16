@@ -1,21 +1,24 @@
-"""[RF002] Cadastro de Entrega por Nome do Morador — modalidade "Buscar por nome".
+"""[RF002]/[RF007] Busca de destinatário por nome.
 
-Componente "Busca de Destinatário" (Tabela I).
+Componente "Busca de Destinatário" (Tabela I). Serve aos dois fluxos: no de
+entrega leva à confirmação [INT03]; no de retirada, à seleção de encomendas
+pendentes [INT04].
 """
 
 from __future__ import annotations
 
 import streamlit as st
 
-from src import estado
+from src import componentes, estado
 
 
 def main() -> None:
     estado.configurar_pagina("Busca por nome")
     operador = estado.exigir_operador()
 
-    st.title("Buscar por nome")
-    st.caption(f"Operador: {operador}")
+    retirada = estado.fluxo() == estado.FLUXO_RETIRADA
+    st.title("Retirada — buscar por nome" if retirada else "Buscar por nome")
+    st.caption(f"Operador: {operador}" + (f" · Retirante: {estado.retirante()}" if retirada else ""))
 
     gerenciador = estado.gerenciador()
     with st.spinner("Carregando dados..."):
@@ -26,23 +29,14 @@ def main() -> None:
         _botao_voltar()
         return
 
-    nomes = sorted({morador.nome for morador in moradores})
-    nome = st.selectbox(
-        "Nome do morador",
-        options=nomes,
-        index=None,
-        placeholder="Digite ou selecione o nome da etiqueta",
-        help="A busca ignora acentos e pontuação.",
+    # [NF010] Busca que ignora acentos e pontuação (ver src/componentes.py).
+    escolhido = componentes.seletor_morador(
+        gerenciador,
+        "Nome do destinatário" if retirada else "Nome do morador",
+        chave="destinatario",
+        placeholder="Digite o nome da etiqueta",
     )
-
-    # [NF010] A localização usa a forma canônica do nome (sem acentos).
-    selecionados = gerenciador.buscar_por_nome(nome) if nome else []
-
-    if nome and not selecionados:
-        st.warning(
-            "Nome não localizado. Utilize a busca por apartamento ou confira "
-            "a lista geral de moradores."
-        )
+    selecionados = [escolhido] if escolhido else []
 
     coluna_voltar, coluna_buscar = st.columns(2)
     with coluna_voltar:
@@ -56,13 +50,13 @@ def main() -> None:
             disabled=not selecionados,
         ):
             estado.definir_destinatarios(selecionados, origem="nome")
-            st.switch_page("pages/confirm_page.py")
+            st.switch_page(estado.pagina_seguinte())
 
 
 def _botao_voltar() -> None:
     if st.button("Voltar", use_container_width=True):
-        estado.limpar_fluxo_entrega()
-        st.switch_page("main_page.py")
+        estado.limpar_fluxo()
+        st.switch_page(estado.PAGINA_PRINCIPAL)
 
 
 main()

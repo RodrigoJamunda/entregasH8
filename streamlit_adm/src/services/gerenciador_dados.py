@@ -8,10 +8,13 @@ Google Sheets — leitura, escrita e cache — para as planilhas `moradores`,
 
 from __future__ import annotations
 
+from typing import Iterable
+
 import pandas as pd
 import streamlit as st
 from streamlit_gsheets import GSheetsConnection
 
+from .. import demo
 from ..models import entrega as entrega_mod
 from ..models import funcionario as funcionario_mod
 from ..models import morador as morador_mod
@@ -42,7 +45,10 @@ def _conectar() -> GSheetsConnection:
     """Abre (ou reaproveita) a conexão gerenciada com o Google Sheets.
 
     [NF008] As credenciais da conta de serviço residem em `.streamlit/secrets.toml`.
+    No modo demonstração (ENTREGAS_DEMO=1), usa planilhas de exemplo em memória.
     """
+    if demo.ativo():
+        return demo.PLANILHA  # type: ignore[return-value]
     return st.connection("gsheets", type=GSheetsConnection)
 
 
@@ -125,19 +131,75 @@ class GerenciadorDados:
         entregas = [Entrega.de_linha(linha) for linha in tabela.to_dict("records")]
         return [item for item in entregas if item.id]
 
+    def buscar_pendentes(self, nomes: Iterable[str]) -> list[Entrega]:
+        """[RF007] Encomendas ainda não retiradas endereçadas a algum dos nomes.
+
+        Uma entrega coletiva ("Buscar todas as vagas") guarda vários nomes no
+        campo Destinatário; ela aparece para qualquer um deles. A comparação é
+        feita nome a nome, na forma canônica [NF010], para que "Ana" não
+        encontre as encomendas de "Mariana".
+        """
+        alvos = {normalizar(nome) for nome in nomes} - {""}
+        if not alvos:
+            return []
+        pendentes = [
+            entrega
+            for entrega in self.listar_entregas()
+            if not entrega.retirado_por
+            and alvos & {normalizar(nome) for nome in entrega.destinatarios}
+        ]
+        return sorted(pendentes, key=lambda entrega: entrega.data)
+
     # ------------------------------------------------------------------
     # Escrita
     # ------------------------------------------------------------------
+    def _ler_entregas_atualizadas(self) -> pd.DataFrame:
+        """Leitura sem cache, usada imediatamente antes de qualquer escrita."""
+        return _sanear(self.conexao.read(worksheet=PLANILHA_ENTREGAS, ttl=0), entrega_mod.COLUNAS)
+
     def registrar_entrega(self, e: Entrega) -> Entrega:
-        """Grava uma nova encomenda na planilha `entregas` e invalida o cache."""
-        atual = _sanear(
-            self.conexao.read(worksheet=PLANILHA_ENTREGAS, ttl=0), entrega_mod.COLUNAS
-        )
+        """Grava uma nova encomenda na planilha `entregas` e invalida o cache.
+
+        [NF004] A gravação é idempotente: se a mesma encomenda (mesmo ID e mesmo
+        destinatário) já estiver na planilha, por exemplo por um segundo clique
+        em "Enviar notificação", nada é gravado de novo. Um ID igual com outro
+        destinatário é uma colisão e interrompe a operação.
+        """
+        atual = self._ler_entregas_atualizadas()
+        ids = atual[entrega_mod.COL_ID].astype(str).str.strip()
+        mesmos = atual[ids == e.id]
+        if not mesmos.empty:
+            self.limpar_cache()
+            destinatarios = set(mesmos[entrega_mod.COL_DESTINATARIO].astype(str).str.strip())
+            if destinatarios == {e.destinatario}:
+                return e
+            raise ValueError(f"O ID {e.id} já pertence a outra encomenda. Gere um novo ID.")
         nova_linha = pd.DataFrame([e.para_linha()], columns=list(entrega_mod.COLUNAS))
         atualizado = pd.concat([atual, nova_linha], ignore_index=True)
         self.conexao.update(worksheet=PLANILHA_ENTREGAS, data=atualizado)
         self.limpar_cache()
         return e
+
+    def registrar_retirada(self, ids: str | Iterable[str], retirado_por: str) -> int:
+        """[RF008] Grava o nome do retirante na coluna 'Retirado por'.
+
+        Só altera linhas ainda pendentes: se outra tela já deu baixa em alguma
+        encomenda, ela é preservada. Devolve quantas linhas foram atualizadas.
+        """
+        retirado_por = (retirado_por or "").strip()
+        if not retirado_por:
+            raise ValueError("Informe quem está retirando a encomenda.")
+        alvo_ids = {ids.strip()} if isinstance(ids, str) else {str(i).strip() for i in ids}
+        atual = self._ler_entregas_atualizadas()
+        selecionadas = atual[entrega_mod.COL_ID].astype(str).str.strip().isin(alvo_ids)
+        pendentes = atual[entrega_mod.COL_RETIRADO_POR].astype(str).str.strip() == ""
+        alvo = selecionadas & pendentes
+        quantidade = int(alvo.sum())
+        if quantidade:
+            atual.loc[alvo, entrega_mod.COL_RETIRADO_POR] = retirado_por
+            self.conexao.update(worksheet=PLANILHA_ENTREGAS, data=atual)
+        self.limpar_cache()
+        return quantidade
 
     @staticmethod
     def limpar_cache() -> None:
