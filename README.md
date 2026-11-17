@@ -65,32 +65,31 @@ A planilha deve conter três abas, com os cabeçalhos exatos abaixo (Tabelas II 
 A conta de serviço do Google Cloud usada nas credenciais precisa ter permissão
 de **editor** sobre a planilha.
 
-## Configuração
+## Configuração (planilha real)
 
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp streamlit_adm/.streamlit/secrets.toml.example streamlit_adm/.streamlit/secrets.toml
-```
-
-Preencha o `secrets.toml`:
-
-1. **`[connections.gsheets]`**: credenciais da conta de serviço.
-2. **`[email]`**: e-mail do robô e uma *senha de app* do Google (Conta Google →
-   Segurança → Verificação em duas etapas → Senhas de app). A senha normal da
-   conta é recusada pelo Gmail.
-3. **`[admin]`**: gere salt e hash da senha mestra (a senha não fica salva em lugar nenhum):
+1. **Planilha:** em sheets.new, use Arquivo → Importar → Upload com o arquivo
+   `EntregasH8_Planilha.xlsx` (opção "Substituir planilha"). Ajuste a localidade
+   para Brasil em Arquivo → Configurações.
+2. **Conta de serviço:** no Google Cloud, crie um projeto, ative a *Google
+   Sheets API* e a *Google Drive API*, crie uma conta de serviço e baixe uma
+   chave JSON. Compartilhe a planilha com o e-mail da conta de serviço como
+   **Editor**. Guarde a chave fora do repositório (ex.: `~/chaves/`).
+3. **Ligar o app:**
 
    ```bash
+   pip install -r requirements.txt
    cd streamlit_adm
-   python gerar_hash_senha.py
+   python configurar_planilha.py ~/chaves/SUA_CHAVE.json "URL_DA_PLANILHA"
    ```
 
-   e cole a saída no `secrets.toml`.
+   O script monta o `.streamlit/secrets.toml`, pede a senha do LOGIN, garante
+   que o arquivo esteja no `.gitignore` e testa a conexão, explicando o que
+   fazer se algo falhar.
 
-Sem a seção `[email]`, as entregas continuam sendo gravadas e a tela inicial
-avisa que o e-mail não foi enviado. Sem a seção `[admin]`, o login mostra que a
-autenticação não está configurada.
+**E-mail (opcional):** para enviar e-mails de verdade, acrescente ao
+`secrets.toml` a seção `[email]` (ver `secrets.toml.example`) com uma *senha de
+app* do Gmail. Sem ela, as entregas são gravadas normalmente e a tela inicial
+avisa que o e-mail não foi enviado.
 
 ## Modo demonstração (sem planilha, sem Gmail, sem secrets.toml)
 
