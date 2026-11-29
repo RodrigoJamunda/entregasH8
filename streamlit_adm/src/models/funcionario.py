@@ -27,3 +27,7 @@ class Funcionario:
         except (TypeError, ValueError):
             identificador = 0
         return cls(id=identificador, nome=str(linha.get(COL_NOME, "")).strip())
+
+    def para_linha(self) -> dict[str, Any]:
+        """Serializa o funcionário como uma linha da planilha `funcionarios`."""
+        return {COL_ID: self.id, COL_NOME: self.nome}

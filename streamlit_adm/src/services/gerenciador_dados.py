@@ -8,6 +8,8 @@ Google Sheets — leitura, escrita e cache — para as planilhas `moradores`,
 
 from __future__ import annotations
 
+from datetime import datetime
+from io import BytesIO
 from typing import Iterable
 
 import pandas as pd
@@ -200,6 +202,76 @@ class GerenciadorDados:
             self.conexao.update(worksheet=PLANILHA_ENTREGAS, data=atual)
         self.limpar_cache()
         return quantidade
+
+    # ------------------------------------------------------------------
+    # RF010 — Gestão de funcionários
+    # ------------------------------------------------------------------
+    def _ler_funcionarios_atualizados(self) -> pd.DataFrame:
+        return _sanear(self.conexao.read(worksheet=PLANILHA_FUNCIONARIOS, ttl=0), funcionario_mod.COLUNAS)
+
+    def adicionar_funcionario(self, nome: str) -> Funcionario:
+        """[RF010] Cadastra um novo funcionário na planilha `funcionarios`."""
+        nome = (nome or "").strip()
+        if not nome:
+            raise ValueError("O nome do funcionário não pode ser vazio.")
+        atual = self._ler_funcionarios_atualizados()
+        nomes_existentes = {normalizar(n) for n in atual[funcionario_mod.COL_NOME].astype(str).str.strip() if n.strip()}
+        if normalizar(nome) in nomes_existentes:
+            raise ValueError(f"Já existe um funcionário com o nome '{nome}'.")
+        ids = atual[funcionario_mod.COL_ID].astype(str).str.strip()
+        ids_int = [int(float(i)) for i in ids if i]
+        proximo_id = max(ids_int, default=0) + 1
+        novo = Funcionario(id=proximo_id, nome=nome)
+        nova_linha = pd.DataFrame([novo.para_linha()], columns=list(funcionario_mod.COLUNAS))
+        atualizado = pd.concat([atual, nova_linha], ignore_index=True)
+        self.conexao.update(worksheet=PLANILHA_FUNCIONARIOS, data=atualizado)
+        self.limpar_cache()
+        return novo
+
+    def remover_funcionario(self, funcionario_id: int) -> bool:
+        """[RF010] Remove um funcionário pelo ID."""
+        atual = self._ler_funcionarios_atualizados()
+        ids = atual[funcionario_mod.COL_ID].apply(lambda v: int(float(str(v).strip())) if str(v).strip() else 0)
+        mascara = ids != funcionario_id
+        if mascara.all():
+            return False
+        atualizado = atual[mascara].reset_index(drop=True)
+        self.conexao.update(worksheet=PLANILHA_FUNCIONARIOS, data=atualizado)
+        self.limpar_cache()
+        return True
+
+    # ------------------------------------------------------------------
+    # RF011 — Exportação de entregas em Excel
+    # ------------------------------------------------------------------
+    def exportar_entregas_xlsx(self) -> bytes:
+        """[RF011] Gera um arquivo Excel (.xlsx) com todas as entregas."""
+        entregas = self.listar_entregas()
+        if not entregas:
+            raise ValueError("Não há entregas para exportar.")
+        linhas = [e.para_linha() for e in entregas]
+        df = pd.DataFrame(linhas, columns=list(entrega_mod.COLUNAS))
+        buf = BytesIO()
+        df.to_excel(buf, index=False, engine="openpyxl")
+        return buf.getvalue()
+
+    # ------------------------------------------------------------------
+    # RF012 — Limpeza periódica de dados
+    # ------------------------------------------------------------------
+    def limpar_entregas_antigas(self, antes_de: datetime) -> int:
+        """[RF012] Remove entregas anteriores à data informada."""
+        atual = self._ler_entregas_atualizadas()
+        if atual.empty:
+            return 0
+        ids = atual[entrega_mod.COL_ID].astype(str).str.strip()
+        tem_id = ids != ""
+        datas = atual[entrega_mod.COL_DATA].apply(entrega_mod.para_datetime)
+        antigas = tem_id & (datas < antes_de)
+        removidas = int(antigas.sum())
+        if removidas:
+            atualizado = atual[~antigas].reset_index(drop=True)
+            self.conexao.update(worksheet=PLANILHA_ENTREGAS, data=atualizado)
+            self.limpar_cache()
+        return removidas
 
     @staticmethod
     def limpar_cache() -> None:

@@ -8,7 +8,7 @@ import pytest
 from freezegun import freeze_time
 
 from src.models import entrega as entrega_mod
-from src.models.entrega import Entrega, _para_datetime
+from src.models.entrega import Entrega, para_datetime
 
 MOMENTO = datetime(2026, 10, 28, 14, 30, 0)
 
@@ -81,11 +81,11 @@ def test_ut_ent_12_de_linha_retirado_preenchido():
 
 
 def test_ut_ent_13_para_datetime_valido():
-    assert _para_datetime("28/10/2026 14:30:00") == MOMENTO
+    assert para_datetime("28/10/2026 14:30:00") == MOMENTO
 
 
 def test_ut_ent_14_para_datetime_vazio():
-    assert _para_datetime("") == datetime.min
+    assert para_datetime("") == datetime.min
 
 
 def test_ut_ent_15_destinatarios_split():

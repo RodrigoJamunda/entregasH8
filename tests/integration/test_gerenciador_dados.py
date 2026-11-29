@@ -153,3 +153,130 @@ def test_it_gd_23_registrar_retirada_exige_retirante(gerenciador):
 
     with pytest.raises(ValueError):
         gerenciador.registrar_retirada(["FIO28100001"], "  ")
+
+
+# ----------------------------------------------------------------------
+# RF010 — Gestão de funcionários
+# ----------------------------------------------------------------------
+def test_it_gd_24_adicionar_funcionario(gerenciador, conexao_mock):
+    novo = gerenciador.adicionar_funcionario("Daniela")
+    assert novo.nome == "Daniela"
+    assert novo.id == 3  # max(1,2) + 1
+    nomes = [f.nome for f in gerenciador.listar_funcionarios()]
+    assert "Daniela" in nomes
+    conexao_mock.update.assert_called_once()
+
+
+def test_it_gd_25_adicionar_funcionario_nome_vazio(gerenciador):
+    import pytest
+
+    with pytest.raises(ValueError):
+        gerenciador.adicionar_funcionario("   ")
+
+
+def test_it_gd_26_adicionar_funcionario_duplicado(gerenciador):
+    import pytest
+
+    with pytest.raises(ValueError, match="Já existe"):
+        gerenciador.adicionar_funcionario("Admin")
+
+
+def test_it_gd_27_adicionar_funcionario_id_sequencial(gerenciador):
+    f1 = gerenciador.adicionar_funcionario("Novo1")
+    f2 = gerenciador.adicionar_funcionario("Novo2")
+    assert f2.id == f1.id + 1
+
+
+def test_it_gd_28_remover_funcionario(gerenciador, conexao_mock):
+    assert gerenciador.remover_funcionario(2) is True
+    nomes = [f.nome for f in gerenciador.listar_funcionarios()]
+    assert "Carlos" not in nomes
+
+
+def test_it_gd_29_remover_funcionario_inexistente(gerenciador, conexao_mock):
+    assert gerenciador.remover_funcionario(999) is False
+    conexao_mock.update.assert_not_called()
+
+
+def test_it_gd_30_cache_limpo_apos_escrita(gerenciador, conexao_mock):
+    leituras_antes = conexao_mock.read.call_count
+    gerenciador.adicionar_funcionario("Teste Cache")
+    gerenciador.listar_funcionarios()
+    assert conexao_mock.read.call_count > leituras_antes + 1
+
+
+# ----------------------------------------------------------------------
+# RF011 — Exportação de entregas em Excel
+# ----------------------------------------------------------------------
+def test_it_gd_31_exportar_entregas_xlsx(gerenciador):
+    import openpyxl
+    from io import BytesIO
+
+    dados = gerenciador.exportar_entregas_xlsx()
+    assert isinstance(dados, bytes) and len(dados) > 0
+    wb = openpyxl.load_workbook(BytesIO(dados))
+    ws = wb.active
+    cabecalhos = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
+    assert cabecalhos == ["ID", "Destinatario", "Recebido por", "Retirado por", "Data"]
+    assert ws.max_row == 4  # header + 3 entregas
+
+
+def test_it_gd_32_exportar_entregas_conteudo(gerenciador):
+    import openpyxl
+    from io import BytesIO
+
+    dados = gerenciador.exportar_entregas_xlsx()
+    wb = openpyxl.load_workbook(BytesIO(dados))
+    ws = wb.active
+    ids = [ws.cell(r, 1).value for r in range(2, ws.max_row + 1)]
+    assert "FIO28100001" in ids
+    assert "JOL29100002" in ids
+
+
+def test_it_gd_33_exportar_entregas_vazio(gerenciador, conexao_mock):
+    import pytest
+
+    conexao_mock.abas[gd.PLANILHA_ENTREGAS] = pd.DataFrame(columns=["ID", "Destinatario", "Recebido por", "Retirado por", "Data"])
+    with pytest.raises(ValueError, match="Não há entregas"):
+        gerenciador.exportar_entregas_xlsx()
+
+
+# ----------------------------------------------------------------------
+# RF012 — Limpeza periódica de dados
+# ----------------------------------------------------------------------
+def test_it_gd_34_limpar_entregas_antigas(gerenciador, conexao_mock):
+    limite = datetime(2026, 10, 29, 0, 0, 0)
+    removidas = gerenciador.limpar_entregas_antigas(limite)
+    assert removidas == 1  # FIO28100001 is 28/10
+    restantes = gerenciador.listar_entregas()
+    ids = [e.id for e in restantes]
+    assert "FIO28100001" not in ids
+    assert "JOL29100002" in ids
+
+
+def test_it_gd_35_limpar_entregas_preserva_recentes(gerenciador, conexao_mock):
+    limite = datetime(2026, 1, 1, 0, 0, 0)
+    removidas = gerenciador.limpar_entregas_antigas(limite)
+    assert removidas == 0
+    conexao_mock.update.assert_not_called()
+
+
+def test_it_gd_36_limpar_entregas_vazio(gerenciador, conexao_mock):
+    conexao_mock.abas[gd.PLANILHA_ENTREGAS] = pd.DataFrame(columns=["ID", "Destinatario", "Recebido por", "Retirado por", "Data"])
+    removidas = gerenciador.limpar_entregas_antigas(datetime(2099, 1, 1))
+    assert removidas == 0
+
+
+def test_it_gd_37_limpar_entregas_todas_antigas(gerenciador, conexao_mock):
+    limite = datetime(2099, 1, 1, 0, 0, 0)
+    removidas = gerenciador.limpar_entregas_antigas(limite)
+    assert removidas == 3  # all 3 entregas
+    restantes = gerenciador.listar_entregas()
+    assert restantes == []
+
+
+def test_it_gd_38_cache_limpo_apos_limpeza(gerenciador, conexao_mock):
+    leituras_antes = conexao_mock.read.call_count
+    gerenciador.limpar_entregas_antigas(datetime(2026, 10, 29, 0, 0, 0))
+    gerenciador.listar_entregas()
+    assert conexao_mock.read.call_count > leituras_antes + 1

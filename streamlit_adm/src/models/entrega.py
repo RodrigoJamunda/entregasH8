@@ -135,11 +135,11 @@ class Entrega:
             destinatario=str(linha.get(COL_DESTINATARIO, "")).strip(),
             recebido_por=str(linha.get(COL_RECEBIDO_POR, "")).strip(),
             retirado_por=retirado_por or None,
-            data=_para_datetime(linha.get(COL_DATA)),
+            data=para_datetime(linha.get(COL_DATA)),
         )
 
 
-def _para_datetime(valor: Any) -> datetime:
+def para_datetime(valor: Any) -> datetime:
     """Converte o campo `Data` da planilha para `datetime`, tolerando formatos vazios."""
     if isinstance(valor, datetime):
         return valor

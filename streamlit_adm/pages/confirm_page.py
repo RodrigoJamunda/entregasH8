@@ -13,6 +13,7 @@ from src import estado
 from src.models import Entrega, Morador
 from src.models.entrega import SEPARADOR_DESTINATARIOS
 from src.services import Notificador
+from src.utils.erros import monitorar
 
 
 def main() -> None:
@@ -72,7 +73,8 @@ def _persistir_e_notificar(gerenciador, identificador: str, destinatarios: list[
     entrega = Entrega(id=identificador, destinatario=nomes, recebido_por=operador)
     with st.spinner("Enviando..."):
         try:
-            entrega.registrar(gerenciador)
+            with monitorar("registrar_entrega"):
+                entrega.registrar(gerenciador)
         except Exception as erro:  # noqa: BLE001 - falha de rede/planilha não pode derrubar o balcão
             st.error(f"Não foi possível cadastrar a entrega: {erro}")
             return

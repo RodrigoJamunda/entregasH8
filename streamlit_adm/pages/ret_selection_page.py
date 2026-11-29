@@ -11,6 +11,7 @@ from __future__ import annotations
 import streamlit as st
 
 from src import estado
+from src.utils.erros import monitorar
 
 
 def main() -> None:
@@ -60,7 +61,8 @@ def _registrar(gerenciador, marcadas, retirante: str) -> None:
         for entrega in marcadas:
             entrega.confirmar_retirada(retirante)
         with st.spinner("Registrando retirada..."):
-            gravadas = gerenciador.registrar_retirada([e.id for e in marcadas], retirante)
+            with monitorar("registrar_retirada"):
+                gravadas = gerenciador.registrar_retirada([e.id for e in marcadas], retirante)
     except Exception as erro:  # noqa: BLE001 - falha de rede/planilha não pode derrubar o balcão
         st.error(f"Não foi possível registrar a retirada: {erro}")
         return
