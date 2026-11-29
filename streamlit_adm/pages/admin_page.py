@@ -7,7 +7,7 @@ histórico [RF012]. Acesso somente após a autenticação do [RF009].
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import streamlit as st
@@ -128,7 +128,8 @@ def _aba_limpeza(gerenciador) -> None:
     dias = st.number_input(
         "Dias de retenção", min_value=1, value=180, step=30, key="dias_retencao"
     )
-    data_limite = datetime.now() - timedelta(days=int(dias))
+    _fuso = timezone(timedelta(hours=-3))
+    data_limite = datetime.now(_fuso).replace(tzinfo=None) - timedelta(days=int(dias))
     st.caption(f"Entregas anteriores a {data_limite.strftime('%d/%m/%Y %H:%M')} serão removidas.")
     if st.button("Executar limpeza", key="btn_limpeza"):
         with monitorar("limpar_entregas"):

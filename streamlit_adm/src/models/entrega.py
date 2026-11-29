@@ -6,8 +6,15 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
+
+FUSO_BRASILIA = timezone(timedelta(hours=-3))
+
+
+def agora() -> datetime:
+    """Horário corrente em Brasília (GMT-3), sem tzinfo para compatibilidade com a planilha."""
+    return datetime.now(FUSO_BRASILIA).replace(tzinfo=None)
 
 from ..utils.texto import normalizar
 
@@ -36,7 +43,7 @@ class Entrega:
     destinatario: str
     recebido_por: str
     retirado_por: str | None = None
-    data: datetime = field(default_factory=datetime.now)
+    data: datetime = field(default_factory=agora)
 
     # ------------------------------------------------------------------
     # [RF004] Geração de código identificador único de encomenda
@@ -71,7 +78,7 @@ class Entrega:
         sufixo pseudoaleatório de 4 dígitos. [NF004] O sufixo é resorteado
         enquanto houver colisão com a base de entregas já registradas.
         """
-        momento = momento or datetime.now()
+        momento = momento or agora()
         prefixo = f"{Entrega.iniciais(destinatario)}{momento:%d%m}"
         ocupados = {str(identificador).strip().upper() for identificador in ids_existentes}
 

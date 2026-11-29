@@ -15,7 +15,9 @@ Fora do modo demonstração nada aqui é usado.
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+_FUSO_BRASILIA = timezone(timedelta(hours=-3))
 
 import pandas as pd
 
@@ -96,7 +98,7 @@ class _CaixaDeSaida:
             "para": mensagem["To"],
             "assunto": mensagem["Subject"],
             "html": mensagem.get_body(("html",)).get_content(),
-            "quando": datetime.now().strftime("%H:%M:%S"),
+            "quando": datetime.now(tz=_FUSO_BRASILIA).strftime("%H:%M:%S"),
         })
 
 
